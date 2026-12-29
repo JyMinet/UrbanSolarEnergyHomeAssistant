@@ -99,14 +99,17 @@ class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return data
         except UrbanSolarAuthenticationError as err:
             self.consecutive_failures += 1
+            self.hass.loop.call_soon(self.async_update_listeners)
             _LOGGER.error("Authentication failed in coordinator: %s", err)
             # Raise ConfigEntryAuthFailed to trigger Home Assistant's re-authentication flow
             raise ConfigEntryAuthFailed from err
         except UrbanSolarApiError as err:
             self.consecutive_failures += 1
+            self.hass.loop.call_soon(self.async_update_listeners)
             _LOGGER.error("API error in coordinator: %s", err)
             raise UpdateFailed(str(err)) from err
         except Exception as err:
             self.consecutive_failures += 1
+            self.hass.loop.call_soon(self.async_update_listeners)
             _LOGGER.error("Unexpected error in coordinator: %s", err)
             raise UpdateFailed(str(err)) from err

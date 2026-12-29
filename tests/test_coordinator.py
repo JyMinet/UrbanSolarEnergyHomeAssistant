@@ -26,6 +26,7 @@ def mock_hass():
     """Create a mock Home Assistant instance."""
     hass = MagicMock(spec=HomeAssistant)
     hass.data = {}
+    hass.loop = MagicMock()
     return hass
 
 
@@ -122,6 +123,45 @@ class TestUrbanSolarDataUpdateCoordinatorAsyncUpdateData:
         
         with pytest.raises(UpdateFailed):
             await coordinator._async_update_data()
+
+    @pytest.mark.parametrize(
+        ("error", "expected_exception"),
+        [
+            (UrbanSolarAuthenticationError("Invalid credentials"), ConfigEntryAuthFailed),
+            (UrbanSolarApiError("API error"), UpdateFailed),
+            (Exception("Unexpected error"), UpdateFailed),
+        ],
+    )
+    async def test_async_update_data_schedules_listener_update_on_error(
+        self, coordinator, mock_client, mock_hass, error, expected_exception
+    ):
+        """Test that every failure schedules a listener update."""
+        mock_client.async_fetch = AsyncMock(side_effect=error)
+
+        with pytest.raises(expected_exception):
+            await coordinator._async_update_data()
+
+        mock_hass.loop.call_soon.assert_called_once_with(
+            coordinator.async_update_listeners
+        )
+
+    async def test_consecutive_failures_schedule_listener_updates(
+        self, coordinator, mock_client, mock_hass
+    ):
+        """Test that the failure count and listener updates advance together."""
+        mock_client.async_fetch = AsyncMock(
+            side_effect=[
+                UrbanSolarApiError("First API error"),
+                UrbanSolarApiError("Second API error"),
+            ]
+        )
+
+        for expected_failures in (1, 2):
+            with pytest.raises(UpdateFailed):
+                await coordinator._async_update_data()
+            assert coordinator.consecutive_failures == expected_failures
+
+        assert mock_hass.loop.call_soon.call_count == 2
 
 
 class TestUrbanSolarDataUpdateCoordinatorProperties:
