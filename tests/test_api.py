@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -44,6 +44,7 @@ def client(mock_session):
         email="test@example.com",
         password="test_password",
         pdl="1234567890",
+        now=lambda: datetime(2025, 3, 20, 12, tzinfo=UTC),
     )
 
 
@@ -54,7 +55,7 @@ class TestUrbanSolarClientInitialization:
         """Test that each client gets a unique session ID."""
         client1 = UrbanSolarClient(mock_session, "email1", "pass1", "pdl1")
         client2 = UrbanSolarClient(mock_session, "email2", "pass2", "pdl2")
-        
+
         assert client1._session_id != client2._session_id
         assert len(client1._session_id) > 0
         assert len(client2._session_id) > 0
@@ -88,15 +89,19 @@ class TestUrbanSolarClientPriceForDay:
     def test_price_for_day_matching_period(self, client):
         """Test finding price for a day within a pricing period."""
         pricing = [
-            {"startDate": "2025-01-01T00:00:00Z", "endDate": "2025-03-31T23:59:59Z", "price": 0.12},
+            {
+                "startDate": "2025-01-01T00:00:00Z",
+                "endDate": "2025-03-31T23:59:59Z",
+                "price": 0.12,
+            },
             {"startDate": "2025-04-01T00:00:00Z", "endDate": None, "price": 0.13},
         ]
-        
+
         # Test day in first period
         assert client._price_for_day(pricing, "2025-01-15") == 0.12
         assert client._price_for_day(pricing, "2025-02-28") == 0.12
         assert client._price_for_day(pricing, "2025-03-31") == 0.12
-        
+
         # Test day in second period (no end date)
         assert client._price_for_day(pricing, "2025-04-01") == 0.13
         assert client._price_for_day(pricing, "2025-12-31") == 0.13
@@ -106,15 +111,19 @@ class TestUrbanSolarClientPriceForDay:
         pricing = [
             {"startDate": "2025-01-01T00:00:00Z", "endDate": None, "price": 0.12},
         ]
-        
+
         assert client._price_for_day(pricing, "2024-12-31") is None
 
     def test_price_for_day_after_period(self, client):
         """Test that price is None for days after period end."""
         pricing = [
-            {"startDate": "2025-01-01T00:00:00Z", "endDate": "2025-03-31T23:59:59Z", "price": 0.12},
+            {
+                "startDate": "2025-01-01T00:00:00Z",
+                "endDate": "2025-03-31T23:59:59Z",
+                "price": 0.12,
+            },
         ]
-        
+
         assert client._price_for_day(pricing, "2025-04-01") is None
 
     def test_price_for_day_empty_pricing(self, client):
@@ -124,9 +133,13 @@ class TestUrbanSolarClientPriceForDay:
     def test_price_for_day_exact_boundaries(self, client):
         """Test price at exact period boundaries."""
         pricing = [
-            {"startDate": "2025-01-01T00:00:00Z", "endDate": "2025-01-31T23:59:59Z", "price": 0.12},
+            {
+                "startDate": "2025-01-01T00:00:00Z",
+                "endDate": "2025-01-31T23:59:59Z",
+                "price": 0.12,
+            },
         ]
-        
+
         # Start date (inclusive)
         assert client._price_for_day(pricing, "2025-01-01") == 0.12
         # End date (inclusive)
@@ -140,21 +153,21 @@ class TestUrbanSolarClientAggregate:
         """Test aggregation of basic production data."""
         data = load_fixture("urban_solar_response.json")
         result = client._aggregate(data["data"])
-        
+
         # Check structure
         assert "generated_at" in result
         assert "monthly" in result
         assert "current_month" in result
         assert "total" in result
         assert "wallet_eur" in result
-        
+
         # Check total production
         # January: (10000 + 15000 + 12000) / 1000 = 37 kWh
         # February: (8000 + 11000) / 1000 = 19 kWh
         # March: (9500 + 0 + 13000) / 1000 = 22.5 kWh
         # Total: 37 + 19 + 22.5 = 78.5 kWh
         assert result["total"]["production_kwh"] == 78.5
-        
+
         # Check total value (all at 0.12 €/kWh)
         # 78.5 * 0.12 = 9.42 €
         assert result["total"]["value_eur"] == 9.42
@@ -163,10 +176,10 @@ class TestUrbanSolarClientAggregate:
         """Test that monthly data is correctly structured."""
         data = load_fixture("urban_solar_response.json")
         result = client._aggregate(data["data"])
-        
+
         monthly = result["monthly"]
         assert len(monthly) == 3  # Jan, Feb, Mar
-        
+
         # Check January data
         jan = next(m for m in monthly if m["month"] == "2025-01")
         assert jan["production_kwh"] == 37.0  # (10000 + 15000 + 12000) / 1000
@@ -177,7 +190,7 @@ class TestUrbanSolarClientAggregate:
         """Test wallet calculation from unbilled volumes."""
         data = load_fixture("urban_solar_response.json")
         result = client._aggregate(data["data"])
-        
+
         # Wallet should be: (50 * 0.12) + (30 * 0.12) = 6 + 3.6 = 9.6 €
         # March has notInvoicedVolume = 0, so it's not included
         assert result["wallet_eur"] == 9.6
@@ -186,18 +199,18 @@ class TestUrbanSolarClientAggregate:
         """Test aggregation with empty data."""
         data = load_fixture("urban_solar_empty_response.json")
         result = client._aggregate(data["data"])
-        
-        assert result["total"]["production_kwh"] == 0.0
-        assert result["total"]["value_eur"] == 0.0
+
+        assert result["total"]["production_kwh"] is None
+        assert result["total"]["value_eur"] is None
         assert result["wallet_eur"] == 0.0
         assert result["monthly"] == []
         assert result["current_month"] is None
 
     def test_aggregate_current_month(self, client):
-        """Test that current_month points to the last month."""
+        """Test that a real current-month reading is selected."""
         data = load_fixture("urban_solar_response.json")
         result = client._aggregate(data["data"])
-        
+
         # Current month should be March (last in the list)
         assert result["current_month"]["month"] == "2025-03"
         assert result["current_month"]["production_kwh"] == 22.5
@@ -209,13 +222,16 @@ class TestUrbanSolarClientAggregate:
                 {"d": "2025-01-01", "c": [{"c": "counter1", "v": None}]},
                 {"d": "2025-01-02", "c": [{"c": "counter1", "v": 10000}]},
             ],
-            "getBMSPricing": [{"startDate": "2025-01-01T00:00:00Z", "endDate": None, "price": 0.10}],
+            "getBMSPricing": [
+                {"startDate": "2025-01-01T00:00:00Z", "endDate": None, "price": 0.10}
+            ],
             "getBMSInjectionFromLastYear": {"consumptions": []},
         }
         result = client._aggregate(data)
-        
-        # None values should be treated as 0
-        assert result["total"]["production_kwh"] == 10.0  # Only 10000 Wh = 10 kWh
+
+        # Unknown readings must not be reported as zero
+        assert result["total"]["production_kwh"] is None
+        assert result["data_quality"]["missing_measurement_days"] == 1
 
 
 class TestUrbanSolarClientAggregateEdgeCases:
@@ -231,10 +247,10 @@ class TestUrbanSolarClientAggregateEdgeCases:
             "getBMSInjectionFromLastYear": {"consumptions": []},
         }
         result = client._aggregate(data)
-        
+
         assert result["monthly"][0]["price_eur_per_kwh"] is None
         assert result["monthly"][0]["value_eur"] is None
-        assert result["total"]["value_eur"] == 0.0
+        assert result["total"]["value_eur"] is None
 
     def test_aggregate_missing_consumptions(self, client):
         """Test aggregation when consumption data is missing."""
@@ -243,9 +259,10 @@ class TestUrbanSolarClientAggregateEdgeCases:
             "getBMSPricing": [],
             "getBMSInjectionFromLastYear": {"consumptions": None},
         }
-        # Should handle None consumptions gracefully
+        # A null list is unknown, whereas an empty list is a known zero.
         result = client._aggregate(data)
-        assert result["wallet_eur"] == 0.0
+        assert result["wallet_eur"] is None
+        assert result["data_quality"]["wallet_complete"] is False
 
     def test_aggregate_empty_consumptions_list(self, client):
         """Test aggregation with empty consumptions list."""
@@ -262,121 +279,104 @@ class TestUrbanSolarClientAggregateEdgeCases:
 class TestUrbanSolarClientAsyncFetch:
     """Tests for async_fetch method."""
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_success(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_success(self, client, mock_session):
         """Test successful data fetch and aggregation."""
         # Setup mock date
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_date.isoformat.return_value = "2025-03-20"
-        mock_datetime.date = mock_date
-        
+
         # Mock login
         mock_login = AsyncMock()
         client._async_login = mock_login
-        
+
         # Mock response with async json method
         mock_response = MagicMock()
         mock_response.status = 200
-        mock_response.json = AsyncMock(return_value=load_fixture("urban_solar_response.json"))
+        mock_response.json = AsyncMock(
+            return_value=load_fixture("urban_solar_response.json")
+        )
         mock_response.raise_for_status = MagicMock()
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         result = await client.async_fetch()
-        
+
         # Verify login was called
         mock_login.assert_called_once()
-        
+
         # Verify GraphQL request was made
         mock_session.post.assert_called()
-        
+
         # Verify result structure
         assert "total" in result
         assert "monthly" in result
         assert "wallet_eur" in result
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_authentication_error(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_authentication_error(self, client, mock_session):
         """Test that authentication error is raised when login fails."""
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_datetime.date = mock_date
-        
+
         # Mock login to raise authentication error
-        client._async_login = AsyncMock(side_effect=UrbanSolarAuthenticationError("Invalid credentials"))
-        
+        client._async_login = AsyncMock(
+            side_effect=UrbanSolarAuthenticationError("Invalid credentials")
+        )
+
         with pytest.raises(UrbanSolarAuthenticationError):
             await client.async_fetch()
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_graphql_error(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_graphql_error(self, client, mock_session):
         """Test that API error is raised when GraphQL returns errors."""
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_datetime.date = mock_date
-        
+
         # Mock successful login
         client._async_login = AsyncMock()
-        
+
         # Mock response with GraphQL errors
         mock_response = MagicMock()
         mock_response.status = 200
-        mock_response.json = AsyncMock(return_value=load_fixture("urban_solar_error_response.json"))
+        mock_response.json = AsyncMock(
+            return_value=load_fixture("urban_solar_error_response.json")
+        )
         mock_response.raise_for_status = MagicMock()
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         with pytest.raises(UrbanSolarApiError):
             await client.async_fetch()
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_http_401(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_http_401(self, client, mock_session):
         """Test that authentication error is raised for 401 status."""
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_datetime.date = mock_date
-        
+
         # Mock successful login
         client._async_login = AsyncMock()
-        
+
         # Mock 401 response
         mock_response = MagicMock()
         mock_response.status = 401
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         with pytest.raises(UrbanSolarAuthenticationError):
             await client.async_fetch()
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_http_403(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_http_403(self, client, mock_session):
         """Test that authentication error is raised for 403 status."""
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_datetime.date = mock_date
-        
+
         # Mock successful login
         client._async_login = AsyncMock()
-        
+
         # Mock 403 response
         mock_response = MagicMock()
         mock_response.status = 403
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         with pytest.raises(UrbanSolarAuthenticationError):
             await client.async_fetch()
 
-    @patch("custom_components.urban_solar_energy.api.datetime")
-    async def test_async_fetch_client_error(self, mock_datetime, client, mock_session):
+    async def test_async_fetch_client_error(self, client, mock_session):
         """Test that API error is raised for client errors."""
-        mock_date = MagicMock()
-        mock_date.today.return_value = date(2025, 3, 20)
-        mock_datetime.date = mock_date
-        
+
         # Mock successful login
         client._async_login = AsyncMock()
-        
+
         # Mock client error
-        mock_session.post.return_value.__aenter__.side_effect = aiohttp.ClientError("Connection timeout")
-        
+        mock_session.post.return_value.__aenter__.side_effect = aiohttp.ClientError(
+            "Connection timeout"
+        )
+
         with pytest.raises(UrbanSolarApiError):
             await client.async_fetch()
 
@@ -391,14 +391,14 @@ class TestUrbanSolarClientLogin:
         mock_response.status = 200
         mock_response.raise_for_status = MagicMock()
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         await client._async_login()
-        
+
         # Verify login endpoint was called
         mock_session.post.assert_called()
         call_args = mock_session.post.call_args
         assert f"{API_URL}/login" in str(call_args)
-        
+
         # Verify Authorization header
         headers = call_args.kwargs.get("headers", {})
         assert "Authorization" in headers
@@ -409,7 +409,7 @@ class TestUrbanSolarClientLogin:
         mock_response = MagicMock()
         mock_response.status = 401
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         with pytest.raises(UrbanSolarAuthenticationError):
             await client._async_login()
 
@@ -418,29 +418,31 @@ class TestUrbanSolarClientLogin:
         mock_response = MagicMock()
         mock_response.status = 403
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         with pytest.raises(UrbanSolarAuthenticationError):
             await client._async_login()
 
     async def test_login_client_error(self, client, mock_session):
         """Test login with client error raises API error."""
-        mock_session.post.return_value.__aenter__.side_effect = aiohttp.ClientError("Network error")
-        
+        mock_session.post.return_value.__aenter__.side_effect = aiohttp.ClientError(
+            "Network error"
+        )
+
         with pytest.raises(UrbanSolarApiError):
             await client._async_login()
 
     async def test_login_remember_me(self, client, mock_session):
-        """Test that login sends rememberMe=True."""
+        """Test that login avoids requesting a persistent session."""
         mock_response = MagicMock()
         mock_response.status = 200
         mock_response.raise_for_status = MagicMock()
         mock_session.post.return_value.__aenter__.return_value = mock_response
-        
+
         await client._async_login()
-        
+
         call_args = mock_session.post.call_args
-        json_data = call_args.kwargs.get("json", {})
-        assert json_data.get("rememberMe") is True
+        json_data = json.loads(call_args.kwargs["data"])
+        assert json_data.get("rememberMe") is False
 
 
 class TestConstants:

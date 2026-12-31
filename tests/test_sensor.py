@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from homeassistant.components.sensor import (
@@ -19,6 +19,7 @@ from custom_components.urban_solar_energy.coordinator import (
 )
 from custom_components.urban_solar_energy.sensor import (
     DESCRIPTIONS,
+    UrbanSolarLastMeasurementSensor,
     UrbanSolarLastUpdateSensor,
     UrbanSolarSensor,
     UrbanSolarSensorDescription,
@@ -53,10 +54,26 @@ def mock_coordinator():
         "total": {"production_kwh": 100.0, "value_eur": 12.0},
         "wallet_eur": 5.0,
         "monthly": [
-            {"month": "2025-01", "production_kwh": 100.0, "price_eur_per_kwh": 0.12, "value_eur": 12.0},
-            {"month": "2025-02", "production_kwh": 50.0, "price_eur_per_kwh": 0.12, "value_eur": 6.0},
+            {
+                "month": "2025-01",
+                "production_kwh": 100.0,
+                "price_eur_per_kwh": 0.12,
+                "value_eur": 12.0,
+            },
+            {
+                "month": "2025-02",
+                "production_kwh": 50.0,
+                "price_eur_per_kwh": 0.12,
+                "value_eur": 6.0,
+            },
         ],
-        "current_month": {"month": "2025-02", "production_kwh": 50.0, "price_eur_per_kwh": 0.12, "value_eur": 6.0},
+        "current_price": 0.12,
+        "current_month": {
+            "month": "2025-02",
+            "production_kwh": 50.0,
+            "price_eur_per_kwh": 0.12,
+            "value_eur": 6.0,
+        },
     }
     return coordinator
 
@@ -75,7 +92,7 @@ class TestUrbanSolarSensorDescription:
     def test_inherits_from_sensor_entity_description(self):
         """Test that UrbanSolarSensorDescription inherits from SensorEntityDescription."""
         from homeassistant.components.sensor import SensorEntityDescription
-        
+
         assert issubclass(UrbanSolarSensorDescription, SensorEntityDescription)
 
 
@@ -101,7 +118,7 @@ class TestDescriptions:
     def test_total_production_description(self):
         """Test total production sensor description."""
         desc = next(d for d in DESCRIPTIONS if d.key == "total_production")
-        assert desc.name == "Production totale"
+        assert desc.name == "Injection totale"
         assert desc.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
         assert desc.device_class == SensorDeviceClass.ENERGY
         assert desc.state_class == SensorStateClass.TOTAL
@@ -125,7 +142,7 @@ class TestDescriptions:
     def test_current_month_production_description(self):
         """Test current month production sensor description."""
         desc = next(d for d in DESCRIPTIONS if d.key == "current_month_production")
-        assert desc.name == "Production du mois"
+        assert desc.name == "Injection du mois"
         assert desc.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
         assert desc.device_class == SensorDeviceClass.ENERGY
         assert desc.state_class == SensorStateClass.TOTAL
@@ -155,10 +172,10 @@ class TestUrbanSolarSensorInitialization:
 
     def test_init_sets_device_info(self, sensor, mock_entry):
         """Test that device info is set correctly."""
-        assert sensor.device_info["identifiers"] == {(DOMAIN, mock_entry.unique_id)}
-        assert sensor.device_info["name"] == f"Urban Solar {mock_entry.data[CONF_PDL]}"
-        assert sensor.device_info["manufacturer"] == "Urban Solar Energy"
-        assert sensor.device_info["model"] == "Customer portal"
+        assert sensor.device_info.identifiers == {(DOMAIN, mock_entry.unique_id)}
+        assert sensor.device_info.name == "Urban Solar ••••7890"
+        assert sensor.device_info.manufacturer == "Urban Solar Energy"
+        assert sensor.device_info.model == "Customer portal"
 
     def test_init_sets_key(self, sensor):
         """Test that the key is set correctly."""
@@ -176,35 +193,35 @@ class TestUrbanSolarSensorNativeValue:
         """Test total production sensor value."""
         desc = next(d for d in DESCRIPTIONS if d.key == "total_production")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value == 100.0
 
     def test_wallet_value(self, mock_coordinator, mock_entry):
         """Test wallet sensor value."""
         desc = next(d for d in DESCRIPTIONS if d.key == "wallet")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value == 5.0
 
     def test_estimated_value_value(self, mock_coordinator, mock_entry):
         """Test estimated value sensor value."""
         desc = next(d for d in DESCRIPTIONS if d.key == "estimated_value")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value == 12.0
 
     def test_current_month_production_value(self, mock_coordinator, mock_entry):
         """Test current month production sensor value."""
         desc = next(d for d in DESCRIPTIONS if d.key == "current_month_production")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value == 50.0
 
     def test_current_price_value(self, mock_coordinator, mock_entry):
         """Test current price sensor value."""
         desc = next(d for d in DESCRIPTIONS if d.key == "current_price")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value == 0.12
 
     def test_unknown_key_returns_none(self, mock_coordinator, mock_entry):
@@ -212,7 +229,7 @@ class TestUrbanSolarSensorNativeValue:
         # Create a description with an unknown key
         desc = UrbanSolarSensorDescription(key="unknown", name="Unknown")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         assert sensor.native_value is None
 
     def test_missing_current_month_returns_none(self, mock_entry):
@@ -225,12 +242,12 @@ class TestUrbanSolarSensorNativeValue:
             "monthly": [],
             "current_month": None,
         }
-        
+
         # Test current_month_production
         desc = next(d for d in DESCRIPTIONS if d.key == "current_month_production")
         sensor = UrbanSolarSensor(coordinator, mock_entry, desc)
         assert sensor.native_value is None
-        
+
         # Test current_price
         desc = next(d for d in DESCRIPTIONS if d.key == "current_price")
         sensor = UrbanSolarSensor(coordinator, mock_entry, desc)
@@ -241,13 +258,11 @@ class TestUrbanSolarSensorNativeValue:
         # Create a coordinator that raises an exception when accessing data
         mock_coordinator = MagicMock()
         # Mock the data property to raise on access
-        type(mock_coordinator).data = PropertyMock(
-            side_effect=Exception("Test error")
-        )
-        
+        type(mock_coordinator).data = PropertyMock(side_effect=Exception("Test error"))
+
         desc = next(d for d in DESCRIPTIONS if d.key == "total_production")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         # The native_value should handle the exception and return None
         # (a sensor must never raise when rendering its value)
         assert sensor.native_value is None
@@ -256,11 +271,13 @@ class TestUrbanSolarSensorNativeValue:
 class TestUrbanSolarSensorExtraStateAttributes:
     """Tests for extra_state_attributes property."""
 
-    def test_current_month_production_has_extra_attributes(self, mock_coordinator, mock_entry):
+    def test_current_month_production_has_extra_attributes(
+        self, mock_coordinator, mock_entry
+    ):
         """Test that current_month_production sensor has extra attributes."""
         desc = next(d for d in DESCRIPTIONS if d.key == "current_month_production")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
-        
+
         attrs = sensor.extra_state_attributes
         assert attrs is not None
         assert "month" in attrs
@@ -276,17 +293,17 @@ class TestUrbanSolarSensorExtraStateAttributes:
         desc = next(d for d in DESCRIPTIONS if d.key == "total_production")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
         assert sensor.extra_state_attributes is None
-        
+
         # Test wallet
         desc = next(d for d in DESCRIPTIONS if d.key == "wallet")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
         assert sensor.extra_state_attributes is None
-        
+
         # Test estimated_value
         desc = next(d for d in DESCRIPTIONS if d.key == "estimated_value")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
         assert sensor.extra_state_attributes is None
-        
+
         # Test current_price
         desc = next(d for d in DESCRIPTIONS if d.key == "current_price")
         sensor = UrbanSolarSensor(mock_coordinator, mock_entry, desc)
@@ -302,10 +319,10 @@ class TestUrbanSolarSensorExtraStateAttributes:
             "monthly": [],
             "current_month": None,
         }
-        
+
         desc = next(d for d in DESCRIPTIONS if d.key == "current_month_production")
         sensor = UrbanSolarSensor(coordinator, mock_entry, desc)
-        
+
         attrs = sensor.extra_state_attributes
         assert attrs is not None
         assert attrs["month"] is None
@@ -321,39 +338,42 @@ class TestAsyncSetupEntry:
         """Test successful sensor setup."""
         # Create a real coordinator (not mocked) for this test
         mock_client = MagicMock()
-        coordinator = UrbanSolarDataUpdateCoordinator(mock_hass, mock_entry, mock_client)
-        
+        coordinator = UrbanSolarDataUpdateCoordinator(
+            mock_hass, mock_entry, mock_client
+        )
+
         # Store coordinator in hass.data
         mock_hass.data[DOMAIN] = {mock_entry.entry_id: coordinator}
-        
+
         # Mock async_add_entities - just verify it gets called with the right number of entities
-        mock_async_add = AsyncMock()
-        
+        mock_async_add = MagicMock()
+
         await async_setup_entry(mock_hass, mock_entry, mock_async_add)
-        
+
         # Verify that async_add_entities was called
         mock_async_add.assert_called_once()
         # Get the entities that were passed
         entities = mock_async_add.call_args[0][0]
         # Verify the data sensors and the additional status sensor
-        for entity in entities[:-1]:
+        for entity in entities[:-2]:
             assert isinstance(entity, UrbanSolarSensor)
-        assert isinstance(entities[-1], UrbanSolarLastUpdateSensor)
-        
+        assert isinstance(entities[-2], UrbanSolarLastUpdateSensor)
+        assert isinstance(entities[-1], UrbanSolarLastMeasurementSensor)
+
         # Verify the correct number of entities were created
-        assert len(entities) == len(DESCRIPTIONS) + 1
+        assert len(entities) == len(DESCRIPTIONS) + 2
 
     async def test_async_setup_entry_coordinator_not_found(self, mock_hass, mock_entry):
         """Test that setup handles missing coordinator gracefully."""
         # Don't store coordinator in hass.data
         mock_hass.data[DOMAIN] = {}
-        
-        async def mock_add_entities(entities):
+
+        def mock_add_entities(entities):
             pass
-        
+
         # Should not raise an exception, just return
         await async_setup_entry(mock_hass, mock_entry, mock_add_entities)
-        
+
         # Verify that no entities were added
         # (We can't easily check this with the mock, but the function should complete)
 
@@ -361,28 +381,32 @@ class TestAsyncSetupEntry:
     async def test_async_setup_entry_logging(self, mock_logger, mock_hass, mock_entry):
         """Test that setup logs appropriately."""
         mock_client = MagicMock()
-        coordinator = UrbanSolarDataUpdateCoordinator(mock_hass, mock_entry, mock_client)
+        coordinator = UrbanSolarDataUpdateCoordinator(
+            mock_hass, mock_entry, mock_client
+        )
         mock_hass.data[DOMAIN] = {mock_entry.entry_id: coordinator}
-        
-        async def mock_add_entities(entities):
+
+        def mock_add_entities(entities):
             pass
-        
+
         await async_setup_entry(mock_hass, mock_entry, mock_add_entities)
-        
+
         # Verify debug logging
         mock_logger.debug.assert_called()
 
     @patch("custom_components.urban_solar_energy.sensor._LOGGER")
-    async def test_async_setup_entry_coordinator_not_found_logging(self, mock_logger, mock_hass, mock_entry):
+    async def test_async_setup_entry_coordinator_not_found_logging(
+        self, mock_logger, mock_hass, mock_entry
+    ):
         """Test that setup logs error when coordinator is not found."""
         # Don't store coordinator in hass.data
         mock_hass.data[DOMAIN] = {}
-        
-        async def mock_add_entities(entities):
+
+        def mock_add_entities(entities):
             pass
-        
+
         await async_setup_entry(mock_hass, mock_entry, mock_add_entities)
-        
+
         # Verify error logging
         mock_logger.error.assert_called()
 
@@ -393,11 +417,11 @@ class TestUrbanSolarSensorInheritance:
     def test_inherits_from_coordinator_entity(self, sensor, mock_coordinator):
         """Test that UrbanSolarSensor inherits from CoordinatorEntity."""
         from homeassistant.helpers.update_coordinator import CoordinatorEntity
-        
+
         assert isinstance(sensor, CoordinatorEntity)
 
     def test_inherits_from_sensor_entity(self, sensor):
         """Test that UrbanSolarSensor inherits from SensorEntity."""
         from homeassistant.components.sensor import SensorEntity
-        
+
         assert isinstance(sensor, SensorEntity)

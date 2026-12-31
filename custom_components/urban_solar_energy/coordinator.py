@@ -32,12 +32,12 @@ _LOGGER = logging.getLogger(__name__)
 
 class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator for fetching and caching Urban Solar data.
-    
+
     This class extends Home Assistant's DataUpdateCoordinator to:
     - Periodically fetch data from the Urban Solar API.
     - Cache the data for all sensor entities to use.
     - Handle errors (e.g., authentication failures, API timeouts).
-    
+
     Attributes:
         client: UrbanSolarClient instance for making API requests.
     """
@@ -46,7 +46,7 @@ class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, hass: HomeAssistant, entry: ConfigEntry, client: UrbanSolarClient
     ) -> None:
         """Initialize the coordinator.
-        
+
         Args:
             hass: Home Assistant core instance.
             entry: Configuration entry for this integration.
@@ -59,7 +59,7 @@ class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         try:
             scan_interval_hours = int(scan_interval_hours)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             scan_interval_hours = DEFAULT_SCAN_INTERVAL_HOURS
         scan_interval_hours = max(
             MIN_SCAN_INTERVAL_HOURS,
@@ -80,13 +80,13 @@ class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch and return the latest data from Urban Solar API.
-        
+
         This method is called automatically by the coordinator at the specified
         update interval (default: every 24 hours, configurable in options).
-        
+
         Returns:
             dict: Aggregated data from the Urban Solar API (see api._aggregate for structure).
-            
+
         Raises:
             ConfigEntryAuthFailed: If authentication fails (triggers re-authentication flow).
             UpdateFailed: If there is an API error or other issue.
@@ -95,21 +95,21 @@ class UrbanSolarDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             data = await self.client.async_fetch()
             self.consecutive_failures = 0
-            _LOGGER.debug("Data fetched successfully: %s", data)
+            _LOGGER.debug("Urban Solar refresh succeeded")
             return data
-        except UrbanSolarAuthenticationError as err:
+        except UrbanSolarAuthenticationError:
             self.consecutive_failures += 1
             self.hass.loop.call_soon(self.async_update_listeners)
-            _LOGGER.error("Authentication failed in coordinator: %s", err)
+            _LOGGER.error("Urban Solar authentication required")
             # Raise ConfigEntryAuthFailed to trigger Home Assistant's re-authentication flow
-            raise ConfigEntryAuthFailed from err
-        except UrbanSolarApiError as err:
+            raise ConfigEntryAuthFailed("Urban Solar authentication required") from None
+        except UrbanSolarApiError:
             self.consecutive_failures += 1
             self.hass.loop.call_soon(self.async_update_listeners)
-            _LOGGER.error("API error in coordinator: %s", err)
-            raise UpdateFailed(str(err)) from err
-        except Exception as err:
+            _LOGGER.error("Urban Solar refresh failed")
+            raise UpdateFailed("Urban Solar refresh failed") from None
+        except Exception:  # noqa: BLE001 -- keep remote data out of logs and HA errors
             self.consecutive_failures += 1
             self.hass.loop.call_soon(self.async_update_listeners)
-            _LOGGER.error("Unexpected error in coordinator: %s", err)
-            raise UpdateFailed(str(err)) from err
+            _LOGGER.error("Unexpected Urban Solar refresh error")
+            raise UpdateFailed("Unexpected Urban Solar refresh error") from None

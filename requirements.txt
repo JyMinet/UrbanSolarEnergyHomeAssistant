@@ -1,1 +1,2 @@
-requests==2.32.5
+# No extra runtime package. Home Assistant supplies aiohttp and voluptuous.
+# For the reproducible test target, use requirements_test.txt.

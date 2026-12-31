@@ -13,7 +13,7 @@ It includes sensors for:
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -28,8 +28,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_PDL, DOMAIN
+from .const import CONF_PDL, DOMAIN, device_name
 from .coordinator import UrbanSolarDataUpdateCoordinator
 
 # Logger for sensor-related operations
@@ -38,10 +39,10 @@ _LOGGER = logging.getLogger(__name__)
 
 class UrbanSolarSensorDescription(SensorEntityDescription):
     """Description class for Urban Solar sensor entities.
-    
+
     This class extends SensorEntityDescription to define the metadata
     for each sensor (e.g., name, unit of measurement, device class).
-    
+
     Note: This is a simple subclass with no additional attributes.
     All sensor-specific logic (e.g., value calculation) is handled in the
     UrbanSolarSensor class.
@@ -54,7 +55,7 @@ DESCRIPTIONS: tuple[UrbanSolarSensorDescription, ...] = (
     # Total production sensor (kWh)
     UrbanSolarSensorDescription(
         key="total_production",
-        name="Production totale",
+        name="Injection totale",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -84,7 +85,7 @@ DESCRIPTIONS: tuple[UrbanSolarSensorDescription, ...] = (
     # Current month production sensor (kWh)
     UrbanSolarSensorDescription(
         key="current_month_production",
-        name="Production du mois",
+        name="Injection du mois",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -108,48 +109,53 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Urban Solar sensor entities.
-    
+
     This function is called by Home Assistant to initialize the sensor platform
     for this integration. It creates one sensor entity for each description in
     DESCRIPTIONS, plus a status sensor for refresh health.
-    
+
     Args:
         hass: Home Assistant core instance.
         entry: Configuration entry for this integration.
         async_add_entities: Callback to add entities to Home Assistant.
     """
-    _LOGGER.debug("Starting async_setup_entry for sensor platform (entry_id: %s)", entry.entry_id)
-    
+    _LOGGER.debug("Setting up Urban Solar sensors")
+
     try:
         # Retrieve the coordinator stored during integration setup
         coordinator = hass.data[DOMAIN][entry.entry_id]
-        _LOGGER.debug("Coordinator found for entry_id: %s", entry.entry_id)
+        _LOGGER.debug("Urban Solar coordinator found")
     except KeyError:
         # This should not happen if setup was successful, but handle it gracefully
-        _LOGGER.error("Coordinator NOT FOUND in hass.data for entry_id: %s. Available keys: %s", 
-                      entry.entry_id, list(hass.data.get(DOMAIN, {}).keys()))
+        _LOGGER.error("Urban Solar coordinator unavailable")
         return
-    
+
     _LOGGER.debug("Creating sensor entities for %d descriptions", len(DESCRIPTIONS))
     # Create a sensor entity for each description
     entities = [
-        *(UrbanSolarSensor(coordinator, entry, description) for description in DESCRIPTIONS),
+        *(
+            UrbanSolarSensor(coordinator, entry, description)
+            for description in DESCRIPTIONS
+        ),
         UrbanSolarLastUpdateSensor(coordinator, entry),
+        UrbanSolarLastMeasurementSensor(coordinator, entry),
     ]
-    _LOGGER.debug("Created %d sensor entities: %s", len(entities), [e.unique_id for e in entities])
-    
+    _LOGGER.debug("Urban Solar sensors created")
+
     # Add all entities to Home Assistant
     async_add_entities(entities)
     _LOGGER.debug("Sensor entities added to Home Assistant")
 
 
-class UrbanSolarSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinator], SensorEntity):
+class UrbanSolarSensor(
+    CoordinatorEntity[UrbanSolarDataUpdateCoordinator], SensorEntity
+):
     """Sensor entity for Urban Solar data.
-    
+
     This class represents a single sensor entity in Home Assistant, backed by
     the UrbanSolarDataUpdateCoordinator. It dynamically calculates its value
     based on the data fetched from the Urban Solar API.
-    
+
     Attributes:
         _attr_has_entity_name: If True, the entity name is derived from the device name.
         entity_description: Metadata for this sensor (name, unit, device class, etc.).
@@ -167,45 +173,45 @@ class UrbanSolarSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinator], Senso
         description: UrbanSolarSensorDescription,
     ) -> None:
         """Initialize the Urban Solar sensor entity.
-        
+
         Args:
             coordinator: Coordinator that manages data updates.
             entry: Configuration entry for this integration.
             description: Sensor description (metadata).
         """
-        _LOGGER.debug("Initializing UrbanSolarSensor for key: %s, entry_id: %s", description.key, entry.entry_id)
+        _LOGGER.debug("Initializing Urban Solar sensor")
         super().__init__(coordinator)
         self.entity_description = description
-        
+
         # Set a unique ID for this entity (format: <entry_unique_id>_<sensor_key>)
         self._attr_unique_id = f"{entry.unique_id}_{description.key}"
-        
+
         # Set device information (shown in the device registry)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id)},  # Unique identifier for the device
-            name=f"Urban Solar {entry.data[CONF_PDL]}",  # Device name (includes PDL)
-            manufacturer="Urban Solar Energy",      # Manufacturer name
-            model="Customer portal",                 # Device model
+            name=device_name(entry.data[CONF_PDL]),
+            manufacturer="Urban Solar Energy",  # Manufacturer name
+            model="Customer portal",  # Device model
         )
-        
+
         # Store the key to identify which value to extract from coordinator.data
         self._attr_key = description.key
-        _LOGGER.debug("UrbanSolarSensor initialized: unique_id=%s, name=%s", self.unique_id, self.name)
+        _LOGGER.debug("Urban Solar sensor initialized")
 
     @property
     def native_value(self) -> float | None:
         """Return the sensor's current value.
-        
+
         This property dynamically calculates the sensor's value based on the
         data fetched from the Urban Solar API. The value is determined by the
         sensor's key (stored in self._attr_key).
-        
+
         Returns:
             float | None: The current value of the sensor, or None if data is unavailable.
         """
         try:
             data = self.coordinator.data
-            
+
             # Extract the value based on the sensor's key
             if self._attr_key == "total_production":
                 # Total production in kWh (from all-time data)
@@ -218,33 +224,53 @@ class UrbanSolarSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinator], Senso
                 return data["total"]["value_eur"]
             elif self._attr_key == "current_month_production":
                 # Production for the current month in kWh (or None if no data)
-                return data["current_month"]["production_kwh"] if data["current_month"] else None
+                return (
+                    data["current_month"]["production_kwh"]
+                    if data["current_month"]
+                    else None
+                )
             elif self._attr_key == "current_price":
                 # Current purchase price in €/kWh (or None if no data)
-                return data["current_month"]["price_eur_per_kwh"] if data["current_month"] else None
-            
+                return data.get("current_price")
+
             # Fallback for unknown keys
             return None
-        except Exception as e:  # noqa: BLE001 -- a sensor must never crash the state machine
-            _LOGGER.error("Error calculating native_value for sensor %s: %s", self.unique_id, e)
+        except Exception:  # noqa: BLE001 -- a sensor must never leak remote data or crash rendering
+            _LOGGER.error("Unable to render Urban Solar sensor value")
+            return None
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Signal calendar-month boundaries to HA's TOTAL statistics."""
+        if self._attr_key != "current_month_production":
+            return None
+        data = self.coordinator.data or {}
+        month = data.get("current_month")
+        if not isinstance(month, dict):
+            return None
+        try:
+            return datetime.strptime(month["month"], "%Y-%m").replace(
+                tzinfo=dt_util.DEFAULT_TIME_ZONE
+            )
+        except KeyError, TypeError, ValueError:
             return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return extra state attributes for the sensor.
-        
+
         For the 'current_month_production' sensor, this exposes:
         - month: The current month (YYYY-MM).
         - monthly: List of all monthly production/value data.
         - last_updated: Timestamp of when the data was last fetched.
-        
+
         Returns:
             dict[str, Any] | None: Extra attributes, or None if not applicable.
         """
         # Only expose extra attributes for the current_month_production sensor
         if self.entity_description.key != "current_month_production":
             return None
-        
+
         return {
             # Current month (YYYY-MM format)
             "month": self.coordinator.data["current_month"]["month"]
@@ -257,7 +283,9 @@ class UrbanSolarSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinator], Senso
         }
 
 
-class UrbanSolarLastUpdateSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinator], SensorEntity):
+class UrbanSolarLastUpdateSensor(
+    CoordinatorEntity[UrbanSolarDataUpdateCoordinator], SensorEntity
+):
     """Last successful refresh and consecutive failure count."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
@@ -275,7 +303,7 @@ class UrbanSolarLastUpdateSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinat
         self._attr_unique_id = f"{entry.unique_id}_last_update"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id)},
-            name=f"Urban Solar {entry.data[CONF_PDL]}",
+            name=device_name(entry.data[CONF_PDL]),
             manufacturer="Urban Solar Energy",
             model="Customer portal",
         )
@@ -302,7 +330,7 @@ class UrbanSolarLastUpdateSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinat
         try:
             return datetime.fromisoformat(raw)
         except ValueError:
-            _LOGGER.error("Invalid last update timestamp for sensor %s", self.unique_id)
+            _LOGGER.error("Invalid Urban Solar retrieval timestamp")
             return None
 
     @property
@@ -311,4 +339,47 @@ class UrbanSolarLastUpdateSensor(CoordinatorEntity[UrbanSolarDataUpdateCoordinat
         return {
             "consecutive_failures": self.coordinator.consecutive_failures,
             "last_update_success": self.coordinator.last_update_success,
+            "last_measurement": (self.coordinator.data or {}).get("last_measurement"),
+            "data_quality": (self.coordinator.data or {}).get("data_quality", {}),
         }
+
+
+class UrbanSolarLastMeasurementSensor(
+    CoordinatorEntity[UrbanSolarDataUpdateCoordinator], SensorEntity
+):
+    """Date of the newest complete reading, distinct from retrieval success."""
+
+    _attr_device_class = SensorDeviceClass.DATE
+    _attr_name = "Dernier relevé complet"
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: UrbanSolarDataUpdateCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Keep the provider reading date available after retrieval failures."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.unique_id}_last_measurement"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.unique_id)},
+            name=device_name(entry.data[CONF_PDL]),
+            manufacturer="Urban Solar Energy",
+            model="Customer portal",
+        )
+
+    @property
+    def available(self) -> bool:
+        """Show the last known reading date even when the API is unavailable."""
+        return True
+
+    @property
+    def native_value(self) -> date | None:
+        """Return a validated calendar date, or unknown when there is no reading."""
+        raw = (self.coordinator.data or {}).get("last_measurement")
+        if not isinstance(raw, str):
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            return None

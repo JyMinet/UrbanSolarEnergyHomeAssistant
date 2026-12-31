@@ -1,18 +1,20 @@
-# Exemple de carte Lovelace pour le statut de récupération Urban Solar.
-# Remplacez VOTRE_PDL par votre identifiant de point de livraison.
-# L'entité est créée avec le nom « Dernière mise à jour ».
+# Remplacer l'entité ci-dessous par votre capteur « Dernière mise à jour ».
+# Une récupération réussie ne garantit pas des relevés récents.
 type: markdown
 content: |
-  {% set entity = 'sensor.urban_solar_VOTRE_PDL_derniere_mise_a_jour' %}
+  {% set entity = 'sensor.remplacer_par_entite_statut' %}
   {% set failures = state_attr(entity, 'consecutive_failures') | int(0) %}
+  {% set reading = state_attr(entity, 'last_measurement') %}
+  {% set quality = state_attr(entity, 'data_quality') or {} %}
   {% if states(entity) in ['unknown', 'unavailable', 'none'] %}
-  🔌 **Intégration Urban Solar indisponible.**
-  {% elif failures > 0 %}
-  ⚠️ **Récupération en échec :** {{ failures }} échec(s) consécutif(s).
-  
-  Dernier scan réussi : {{ relative_time(states(entity) | as_datetime) }}.
+  Récupération Urban Solar indisponible.
   {% else %}
-  ✅ **Récupération à jour.**
-  
-  Dernier scan réussi : {{ relative_time(states(entity) | as_datetime) }}.
+  Dernière récupération réussie : {{ states(entity) }}.
+  Dernier relevé complet : {{ reading or 'inconnu' }}.
+  {% if failures > 0 %}
+  ⚠️ {{ failures }} échec(s) consécutif(s).
+  {% endif %}
+  {% if not quality.get('production_complete', false) or not quality.get('valuation_complete', false) or not quality.get('wallet_complete', false) %}
+  ⚠️ Certaines données sont incomplètes ; les valeurs concernées restent inconnues.
+  {% endif %}
   {% endif %}

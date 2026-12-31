@@ -1,275 +1,76 @@
-# Urban Solar Energy for Home Assistant
+**Urban Solar Energy (JyMinet) — préversion corrigée 1.1.1b2**
 
-**Unofficial HACS integration to track surplus injection and its valuation from Urban Solar Energy.**
+Variante non officielle du projet de David Ducatel, distribuée sous la licence MIT d’origine. Ce dépôt conserve l’historique amont ; il ne représente ni Urban Solar Energy ni le dépôt d’origine. Les améliorations sont détaillées dans CHANGELOG.md et VALIDATION.md.
 
-[![Unit Tests](https://github.com/Ducatel/UrbanSolarEnergyHomeAssistant/actions/workflows/tests.yml/badge.svg)](https://github.com/Ducatel/UrbanSolarEnergyHomeAssistant/actions/workflows/tests.yml)
-[![codecov](https://codecov.io/github/Ducatel/UrbanSolarEnergyHomeAssistant/graph/badge.svg?token=KQ6SPT69M0)](https://codecov.io/github/Ducatel/UrbanSolarEnergyHomeAssistant)
+**Installation via HACS / Marketplace**
 
----
+Ajouter `https://github.com/JyMinet/UrbanSolarEnergyHomeAssistant` comme dépôt personnalisé de type **Intégration**, puis choisir la préversion **v1.1.1b2**. Activer l’affichage des versions bêta si nécessaire. Installer « Urban Solar Energy (JyMinet) », redémarrer HA, puis ajouter l’intégration depuis Paramètres > Appareils et services. La cible testée est HA 2026.12.4. Consulter [la procédure officielle des dépôts personnalisés](https://hacs.xyz/docs/faq/custom_repositories/).
 
-## Features
+Cette version de travail non officielle est dérivée du dépôt [Ducatel/UrbanSolarEnergyHomeAssistant](https://github.com/Ducatel/UrbanSolarEnergyHomeAssistant), commit `10ff84c2cd6ab182406f6d41abdfd07ac4c855c5`. Elle conserve la licence MIT. Cette variante est publiée dans ce dépôt pour un ajout personnalisé dans HACS ; elle n’est pas référencée dans le catalogue officiel.
 
-This integration allows you to monitor your photovoltaic production and resale data from **Urban Solar Energy** directly in Home Assistant. It provides the following sensors:
+Elle lit l’énergie injectée sur le réseau et les données de valorisation BMS. Elle ne mesure pas toute la production des panneaux, l’autoconsommation ou une puissance instantanée. La compatibilité avec une offre de stockage virtuel distincte doit être confirmée auprès du fournisseur.
 
-- **Total Production** (kWh) – Cumulative energy production.
-- **Current Wallet** (€) – Balance calculated from unbilled volumes (matches Urban Solar portal).
-- **Estimated Total Value** (€) – Estimated value of all production based on historical prices.
-- **Monthly Production** (kWh) – Production for the current month, with a `monthly` attribute containing detailed history per month.
-- **Current Purchase Price** (€/kWh) – Current buyback rate for your surplus energy.
-- **Last Update** – Last successful refresh, with `consecutive_failures` and `last_update_success` attributes for monitoring.
-- **Force Update** button – Requests a refresh immediately without waiting for the next scheduled interval.
+La préversion **1.1.1b2 intègre le complément de sécurité et ses 8 tests**, pour une suite de 185 tests. La notice classe désormais les avis selon le moteur réellement chargé : les quatre avis orjson sont traités par le remplacement officiel MeteorJSON dans HA 2026.12.4 ; aucun chemin ImageMath pertinent n’est identifié dans le composant. Voir `DEPENDENCY_APPLICABILITY.md`.
 
-**Data is automatically refreshed every 24 hours by default. The interval is configurable from 1 to 168 hours.**
+La procédure à conserver pour plus tard est dans `INSTALLATION_DIFFEREE.md`.
 
----
+**Les corrections apportées concernent les calculs et la confidentialité.**
 
-## Installation
+- Le mois affiché est le mois calendaire du fuseau configuré dans HA. Sans données pour ce mois, le capteur reste inconnu.
+- Le prix actuel est recherché à la date du jour, indépendamment du dernier relevé.
+- Chaque relevé journalier est valorisé au tarif de sa période. Le prix mensuel devient une moyenne pondérée ; l’ordre des réponses ne change plus les montants.
+- La cagnotte additionne toutes les lignes reconnues comme `INJECTION`, en excluant `CONSUMPTION` et `WITHDRAWAL`. Un type inconnu ou un volume/prix nécessaire manquant rend la cagnotte inconnue, sans supposition sur le contrat réel.
+- Les valeurs manquantes ne deviennent plus des zéros. Les attributs `data_quality` exposent la complétude et le nombre de jours incomplets.
+- Les calculs monétaires utilisent Decimal et un arrondi final au centime, demi vers l’extérieur (`ROUND_HALF_UP`). Le total est calculé avant l’arrondi de chaque mois : une somme des valeurs mensuelles déjà arrondies peut donc différer de quelques centimes.
+- Le capteur mensuel annonce son changement de cycle via `last_reset`, au premier jour du mois dans le fuseau HA.
+- Le compteur d’échecs inclut le correctif de `main` absent du tag v1.1.0.
+- Les traces du composant ne contiennent plus e-mail, PDL, requête/réponse, historique ou montants. Les erreurs distantes sont remplacées par des messages locaux et leur contexte sensible est masqué.
+- Les requêtes refusent les redirections, conservent HTTPS et les délais de 30 secondes. La connexion demande `rememberMe=false`. L’encodage/décodage JSON du client utilise la bibliothèque standard.
+- Le mot de passe n’est plus réinjecté dans un formulaire après erreur. Les libellés de l’appareil masquent le PDL sauf ses quatre derniers chiffres.
+- Le téléchargement de diagnostics utilise une liste explicite de métadonnées de santé, sans configuration, identifiants ou données économiques.
+- Les actions CI sont référencées par commits, les droits sont limités à la lecture, les dépendances directes de test sont figées et le service Docker de laboratoire est lié à `127.0.0.1`.
 
-### Option 1: Using HACS (Recommended)
+**Les dates ont deux significations différentes.**
 
-1. In Home Assistant, go to **HACS > Integrations > + (Add) > Custom repositories**.
-2. Add the repository URL as a **Custom Repository** of type **Integration**.
-3. Search for and install **Urban Solar** from HACS.
-4. Restart Home Assistant.
-5. Go to **Settings > Devices & Services > Add Integration** and select **Urban Solar**.
-6. Enter your **email**, **password**, and **PDL (Point of Delivery)** when prompted.
+« Dernière mise à jour » indique la dernière récupération réussie. Le nouveau capteur « Dernier relevé complet » indique la date la plus récente dont les compteurs d’injection sont tous renseignés. Une réponse contenant seulement des valeurs nulles ne rafraîchit pas artificiellement cette date. Une ancienne date de relevé peut coexister avec une récupération récente.
 
-### Option 2: Manual Installation
+Les données sont interrogées toutes les 24 heures par défaut ; l’option autorise 1 à 168 heures. Le bouton de rafraîchissement utilise le coordinateur HA. Le tarif historique est basé sur des dates calendaires, comme dans la version d’origine : une tarification intrajournalière demanderait un autre modèle.
 
-1. Copy the `custom_components/urban_solar_energy/` folder into your Home Assistant's `custom_components/` directory.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & Services > Add Integration** and select **Urban Solar**.
-4. Enter your credentials (email, password, PDL).
+**La cible de validation est explicite.**
 
----
+Python 3.14 et Home Assistant 2026.12.4. Le minimum HACS est volontairement fixé à la version testée ; cela n’affirme pas que toutes les versions antérieures sont incompatibles. Les tests utilisent de vrais types HA/aiohttp, un coordinateur HA et des sessions HA ; les réponses HTTP sont simulées et les sockets réseau bloquées.
 
-## Configuration
-
-The integration requires the following information during setup:
-
-| Field       | Description                                                                 | Example           |
-|-------------|-----------------------------------------------------------------------------|-------------------|
-| **Email**   | Your Urban Solar Energy account email.                                     | `user@example.com` |
-| **Password**| Your Urban Solar Energy account password.                                  | `••••••••`         |
-| **PDL**     | Your **Point of Delivery** (PDL) identifier (found in your Urban Solar account or bills). | `0123456789` |
-
-> **⚠️ Security Note:**
-> - Credentials are **stored** in Home Assistant's configuration entries.
-> - They are **never logged** or exposed in the integration's code.
-> - They are **only used** to authenticate with the Urban Solar API.
-
----
-
-## Entities
-
-Once configured, the integration creates the following entities in Home Assistant:
-
-### Sensors
-
-| Entity ID (Example) | Name | Unit | Description |
-|--------------------|------|------|-------------|
-| `sensor.urban_solar_<pdl>_total_production` | Total Production | kWh | Total energy produced (all-time). |
-| `sensor.urban_solar_<pdl>_wallet` | Current Wallet | € | Balance from unbilled volumes (matches Urban Solar portal). |
-| `sensor.urban_solar_<pdl>_estimated_value` | Estimated Total Value | € | Estimated value of all production. |
-| `sensor.urban_solar_<pdl>_current_month_production` | Monthly Production | kWh | Production for the current month. |
-| `sensor.urban_solar_<pdl>_current_price` | Current Purchase Price | €/kWh | Current buyback rate. |
-| `sensor.urban_solar_<pdl>_derniere_mise_a_jour` | Last Update | timestamp | Last successful refresh and retrieval health. |
-
-### Button
-
-| Entity ID (Example) | Name | Description |
-|--------------------|------|-------------|
-| `button.urban_solar_<pdl>_forcer_la_mise_a_jour` | Force Update | Forces an immediate data refresh. |
-
-### Attributes
-
-The **Monthly Production** sensor (`current_month_production`) includes the following attributes:
-
-| Attribute | Description | Example |
-|-----------|-------------|---------|
-| `month` | Current month in `YYYY-MM` format. | `"2026-08"` |
-| `monthly` | List of monthly production/value data. | See below |
-| `last_updated` | Timestamp of the last data update. | `"2026-08-10T12:00:00+00:00"` |
-
-**Example `monthly` attribute:**
-```json
-[
-  {
-    "month": "2025-01",
-    "production_kwh": 300.5,
-    "price_eur_per_kwh": 0.065,
-    "value_eur": 19.53
-  },
-  {
-    "month": "2025-02",
-    "production_kwh": 280.0,
-    "price_eur_per_kwh": 0.067,
-    "value_eur": 18.76
-  }
-]
-```
-
-The **Last Update** sensor exposes:
-
-| Attribute | Description |
-|-----------|-------------|
-| `consecutive_failures` | Number of consecutive failed refreshes. |
-| `last_update_success` | Whether the latest refresh succeeded. |
-
----
-
-## Data Refresh
-
-- **Default Interval:** 24 hours.
-- **Configuration:** Open **Settings > Devices & Services > Urban Solar > Configure** and set **Refresh interval (hours)** from 1 to 168. Saving the option reloads the integration.
-- **Manual Refresh:** Press the **Force Update** button on the Urban Solar device, or call `button.press` on its entity.
-
-### Status card example
-
-See [`sample/card-status.yaml`](sample/card-status.yaml) for a Lovelace markdown card that displays the last successful refresh and warns when consecutive failures occur. Replace `VOTRE_PDL` with your PDL in the example entity ID.
-
-> **Note:** Frequent refreshes may be rate-limited by the Urban Solar API. Use the default interval unless necessary.
-
----
-
-## Troubleshooting
-
-### Common Issues
-
-| Issue | Solution |
-|-------|----------|
-| **"Invalid credentials" error** | Verify your email, password, and PDL. Reset your password if needed. |
-| **"Cannot connect" error** | Check your internet connection. The Urban Solar API may be temporarily unavailable. |
-| **No sensors appear** | Ensure the integration setup completed successfully. Check Home Assistant logs for errors. |
-| **Data not updating** | Press **Force Update**, or wait for the next configured refresh cycle. Check the **Last Update** sensor and Home Assistant logs. |
-
-### Enable Debug Logging
-
-To diagnose issues, enable debug logging for the integration:
-
-1. Go to **Settings > System > Logging**.
-2. Add the following configuration:
-   ```yaml
-   logger:
-     default: info
-     logs:
-       custom_components.urban_solar_energy: debug
-   ```
-3. Restart Home Assistant and check the logs for detailed error messages.
-
----
-
-## Limitations
-
-1. **Historical Data:** The Urban Solar API only provides data starting from **January 1, 2025**. Earlier data will not be included.
-2. **Wallet vs. Estimated Value:**
-   - The **wallet** (`wallet_eur`) is calculated by Urban Solar and includes only **unbilled volumes**.
-   - The **estimated value** (`estimated_value`) is calculated locally from all production data and may differ slightly.
-3. **Multi-PDL Support:** Currently, only one PDL per configuration entry is supported. For multiple PDLs, create separate entries.
-
----
-
-## Development
-
-### Docker Compose
-
-A Home Assistant container can be started with the custom component bind-mounted directly from this repository:
+Consultez `VALIDATION.md` et le dossier `validation/` dans le paquet livré pour les résultats exacts. La commande de reproduction, depuis une copie de travail, est :
 
 ```bash
-cp .env.example .env
-docker compose up -d
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -r requirements_test.txt
+.venv/bin/python -m pip install -r requirements_security.txt
+.venv/bin/python -m pytest --cov=custom_components/urban_solar_energy --cov-branch --cov-fail-under=90
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/bandit -r custom_components/urban_solar_energy
+.venv/bin/pip-audit --local
 ```
 
-Open **http://localhost:8123** (or the port set in `HA_PORT`), complete the Home Assistant onboarding if asked, then add **Urban Solar** under **Settings > Devices & Services > Add Integration** with your Urban Solar credentials and PDL.
+La création du venv et l’installation de paquets de test ne démarrent pas HA et n’installent pas cette intégration dans une instance existante. Les tests sont hors ligne ; le téléchargement des dépendances et la consultation des avis par pip-audit nécessitent Internet.
 
-The persistent configuration is stored in `ha-config/` by default. You can change `HA_CONFIG_PATH` in `.env` to reuse another test configuration. Both `.env` and `ha-config/` are ignored by Git. After changing the integration code, reload the integration or restart the container.
+**Des limites de sécurité subsistent et ne sont pas cachées par cette correction.**
 
-Stop the container with:
+Le mot de passe reste stocké par HA dans son entrée de configuration, sans chiffrement applicatif des secrets au repos. Cette version ne crée pas un faux chiffrement dont la clé serait stockée à côté. Utiliser un mot de passe Urban Solar unique et protéger la configuration et les sauvegardes. Une intégration personnalisée reste du code de confiance dans le processus HA.
 
-```bash
-docker compose down
-```
+Les identifiants internes existants, dérivés du PDL, sont conservés pour éviter les doublons lors d’une éventuelle migration. Le masquage d’un libellé n’anonymise donc pas le registre interne. Les montants et l’historique restent volontairement disponibles comme états/attributs pour l’utilisateur HA.
 
-The `ha-config/` directory is preserved when the container is stopped.
+Le rapport d’inventaire et son analyse d’applicabilité sont inclus dans `validation/`. L’inventaire des paquets conserve cinq avis, dont quatre traités par le mécanisme officiel HA et un sans chemin pertinent identifié ici. Les détails sont dans `SECURITY.md` et `DEPENDENCY_APPLICABILITY.md`. Le composant emploie le JSON standard pour le portail et laisse HA gérer ses dépendances.
 
-### Dev Container
+**La validation avec un compte réel reste une étape ultérieure.**
 
-This project includes a **Dev Container** configuration for VS Code:
-- **Base Image:** `mcr.microsoft.com/devcontainers/python:3.14`
-- **Extensions:** Python, Pylance, Debugpy
-- **Forwarded Port:** 8123 (Home Assistant)
+Aucun identifiant réel ni accès authentifié au portail n’a été utilisé. Il reste à comparer les résultats au portail, à confirmer les types de lignes BMS et l’unité des volumes, à vérifier le parcours de connexion avec `rememberMe=false`, puis à observer une panne et un changement de mois dans un laboratoire HA séparé. Les tests ne certifient pas un contrat fournisseur, toutes les versions HA, Linux, ni le TLS du portail réel.
 
+Cette archive ne contient pas d’installateur automatique. Le dossier `custom_components/urban_solar_energy/` est le composant ; les tests et documents permettent son examen. Aucune installation ne doit être effectuée implicitement.
 
-### Running Tests
+Pour une migration future : conserver les unique IDs évite de dupliquer les entités, mais HA peut garder des noms personnalisés existants. Les anciennes statistiques erronées ne sont pas réparées par le code ; examiner leur historique avant toute utilisation comptable. Une mise à jour officielle HACS pourrait remplacer cette variante locale : comparer les changements avant de l’accepter.
 
-The project includes a **comprehensive unit test suite** (114 tests) to validate the integration functionality.
+L’historique demandé commence toujours au 1er janvier 2025 et est relu à chaque récupération. Les statistiques passées ne sont pas réimportées rétrospectivement dans HA. La valorisation estimée reste désactivée par défaut.
 
-1. **Install test dependencies:**
-   ```bash
-   pip install -r requirements_test.txt
-   ```
-
-2. **Run all tests:**
-   ```bash
-   pytest
-   ```
-
-3. **Run with code coverage:**
-   ```bash
-   pytest --cov=custom_components/urban_solar_energy --cov-report=term-missing
-   ```
-
-4. **Run specific tests:**
-   ```bash
-   # Specific module
-   pytest tests/test_api.py
-   
-   # Specific class
-   pytest tests/test_api.py::TestUrbanSolarClientInitialization
-   
-   # Specific test
-   pytest tests/test_api.py::TestUrbanSolarClientInitialization::test_init_creates_unique_session_id
-   ```
-
-#### Test Coverage
-
-- **API Client:** Initialization, headers, price calculation, data aggregation, error handling
-- **Coordinator:** Initialization, data updates, error handling, properties
-- **Sensors:** Descriptions, initialization, native values, extra attributes, inheritance
-- **Integration:** Setup, unload, platform forwarding
-
----
-
-## Contributing
-
-1. **Fork** this repository.
-2. **Create a branch** for your changes.
-3. **Test** your changes locally using the test suite.
-4. **Submit a pull request** with a clear description of your changes.
-
-> **Note:** All pull requests should pass the existing tests. Add new tests for any new functionality.
-
----
-
-## License
-
-This integration is **unofficial** and not affiliated with Urban Solar Energy. It is provided as-is for personal use.
-
----
-
-
-## Proudly built with Mistral AI Vibe 🧡
-
-This project was **proudly developed with the help of
-[Mistral AI Vibe](https://mistral.ai)** the coding agent did the heavy lifting while the human
-steered the ship.
-
-If you enjoy this project and would like to **sponsor its journey**, the author would
-be absolutely delighted! Your support keeps the commits coming and the adventures
-going. 💛
-
-## Support
-
-- **Issues:** [GitHub Issues](https://github.com/Ducatel/UrbanSolarEnergyHomeAssistant/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/Ducatel/UrbanSolarEnergyHomeAssistant/discussions)
-- **Home Assistant Community:** [Forum](https://community.home-assistant.io/)
+Sources de conception : [capteurs et cycles statistiques HA](https://contributors.home-assistant.io/core/entities/sensor/), [helpers de sécurité HA](https://contributors.home-assistant.io/security/reference/helpers/), [modèle de confiance HA](https://contributors.home-assistant.io/security/how-it-works/).

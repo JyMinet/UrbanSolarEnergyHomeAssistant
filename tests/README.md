@@ -1,142 +1,17 @@
-# Tests for Urban Solar Home Assistant Integration
+**Tests de la variante corrigée**
 
-This directory contains unit tests for the Urban Solar Energy Home Assistant integration.
+Installer les dépendances figées de requirements_test.txt dans un environnement virtuel. Aucun compte Urban Solar réel n’est nécessaire.
 
-## Test Structure
+Exécuter `python -m pytest --cov=custom_components/urban_solar_energy --cov-branch --cov-fail-under=90`. Le pytest.ini bloque les sockets réseau et autorise uniquement les sockets Unix nécessaires à la boucle asyncio. Les RuntimeWarning font échouer les tests.
 
-```
-tests/
-├── __init__.py              # Test package initialization
-├── conftest.py              # Pytest configuration and fixtures
-├── README.md                # This file
-├── fixtures/                # Test data fixtures
-│   ├── __init__.py
-│   ├── urban_solar_response.json    # Normal API response
-│   ├── urban_solar_empty_response.json  # Empty data response
-│   └── urban_solar_error_response.json  # Error response
-├── test_api.py              # Tests for UrbanSolarClient
-├── test_coordinator.py     # Tests for UrbanSolarDataUpdateCoordinator
-├── test_sensor.py           # Tests for sensor entities
-├── test_status.py           # Tests for the retrieval status sensor
-├── test_button.py           # Tests for the manual refresh button
-├── test_options_flow.py     # Tests for the scan interval option
-└── test_init.py             # Tests for integration initialization
-```
+La suite amont est conservée et adaptée aux règles corrigées : données inconnues, libellés masqués, mois réellement courant, prix courant indépendant et capteur de date supplémentaire. Les faux callbacks async des tests d’origine ont été remplacés par des callbacks synchrones lorsque l’API HA l’exige.
 
-## Running Tests
+test_regressions.py couvre les tarifs multiples et leur ordre, les arrondis, les calendriers et changements d’année, les relevés incomplets, les types de données invalides, les lignes multiples de cagnotte, les redirections, les erreurs HTTP/GraphQL, la confidentialité des journaux, les valeurs par défaut de formulaire, un vrai coordinateur HA, l’isolation de cookies de sessions HA et les diagnostics limités.
 
-### Prerequisites
+Les réponses HTTP sont simulées. aioresponses 0.7.9 ne renseigne pas le nouveau stream_writer de ClientResponse ; CompatibleMockResponse, dans conftest.py, adapte uniquement sa fabrique de réponses avec un writer fictif. La classe de production aiohttp n’est pas modifiée.
 
-Install the test dependencies:
+Le test de sessions HA remplace uniquement le service de découverte DNS non initialisé du laboratoire ; il n’émet aucune résolution DNS ni connexion. Les objets HA sont créés dans des répertoires temporaires, sans démarrer le service Home Assistant.
 
-```bash
-pip install -r requirements_test.txt
-```
+Les résultats livrés sont dans VALIDATION.md et validation/. La suite ne démontre ni l’exactitude du contrat fournisseur ni le comportement de la connexion réelle ; une recette de laboratoire authentifiée reste nécessaire avant installation principale.
 
-### Running All Tests
-
-```bash
-pytest
-```
-
-### Running Specific Tests
-
-```bash
-# Run tests for a specific module
-pytest tests/test_api.py
-
-# Run tests for a specific class
-pytest tests/test_api.py::TestUrbanSolarClientInitialization
-
-# Run a specific test
-pytest tests/test_api.py::TestUrbanSolarClientInitialization::test_init_creates_unique_session_id
-
-# Run with coverage
-pytest --cov=custom_components/urban_solar_energy --cov-report=term-missing
-```
-
-## Test Coverage
-
-The tests cover the following components:
-
-### `test_api.py`
-- **UrbanSolarClient initialization**: Session ID generation, credential storage
-- **Header generation**: Content-Type, X-Session-Id
-- **Price calculation**: `_price_for_day` method with various date ranges
-- **Data aggregation**: `_aggregate` method with normal, empty, and edge case data
-- **Async operations**: `async_fetch` and `_async_login` with success and error cases
-- **Error handling**: Authentication errors, API errors, client errors
-- **Constants**: API_URL, FIRST_DATA_DATE, QUERY validation
-- **Exceptions**: Custom exception classes and inheritance
-
-### `test_coordinator.py`
-- **Coordinator initialization**: Client storage, domain, default and configured update intervals
-- **Data update**: `_async_update_data` with success and error cases
-- **Error handling**: ConfigEntryAuthFailed, UpdateFailed exceptions
-- **Properties**: Initial state of data, last_update_success, last_update_time
-- **Logging**: Debug and error logging verification
-- **Inheritance**: DataUpdateCoordinator inheritance
-
-### `test_sensor.py`
-- **Sensor descriptions**: All 5 sensor types and their metadata
-- **Sensor initialization**: Description, coordinator, unique ID, device info
-- **Native values**: Value calculation for each sensor type
-- **Extra state attributes**: Monthly data exposure for current_month_production
-- **Error handling**: Missing data, exceptions
-- **Setup function**: `async_setup_entry` with success and error cases
-- **Inheritance**: CoordinatorEntity and SensorEntity inheritance
-
-### `test_status.py`
-- **Status sensor**: Last successful timestamp, failure attributes and invalid data handling
-
-### `test_button.py`
-- **Refresh button**: Coordinator refresh request and device metadata
-
-### `test_options_flow.py`
-- **Scan interval**: Defaults, bounds, persistence, coordinator interval and reload listener
-
-### `test_init.py`
-- **Integration setup**: `async_setup_entry` with success and error cases
-- **Integration unload**: `async_unload_entry` with success and failure cases
-- **Platform forwarding**: Sensor and button platform setup
-- **Constants**: DOMAIN, PLATFORMS, config keys
-
-## Fixtures
-
-The test fixtures include:
-
-1. **urban_solar_response.json**: A complete API response with:
-   - Daily injection indexes for January, February, March 2025
-   - BMS pricing periods
-   - Unbilled volume data for wallet calculation
-
-2. **urban_solar_empty_response.json**: Empty data for edge case testing
-
-3. **urban_solar_error_response.json**: GraphQL error response for error handling tests
-
-## Test Data Calculations
-
-The test data in `urban_solar_response.json` is designed to produce specific results:
-
-- **Total production**: 78.5 kWh (37 + 19 + 22.5)
-- **Total value**: 9.42 € (78.5 * 0.12)
-- **Wallet**: 9.6 € ((50 * 0.12) + (30 * 0.12))
-- **Monthly data**: 3 months with production and value data
-
-## Adding New Tests
-
-When adding new tests:
-
-1. Place test files in the `tests/` directory with the `test_` prefix
-2. Use pytest fixtures for common test dependencies
-3. Follow the existing test structure and naming conventions
-4. Add new fixtures to the `fixtures/` directory if needed
-5. Update this README if significant changes are made
-
-## Best Practices
-
-- Keep tests focused on a single functionality
-- Use descriptive test names that explain what is being tested
-- Mock external dependencies (API calls, Home Assistant objects)
-- Test both success and error cases
-- Keep tests independent of each other
+Le module test_dependency_reachability.py ajoute huit contrôles du backend MeteorJSON réellement utilisé, des helpers HA et de la frontière JSON standard du client. Les 185 tests font partie de cette archive complète.

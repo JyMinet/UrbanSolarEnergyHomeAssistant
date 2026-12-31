@@ -36,7 +36,11 @@ def mock_entry():
     entry = MagicMock(spec=ConfigEntry)
     entry.entry_id = "test_entry_id"
     entry.unique_id = "test_unique_id"
-    entry.data = {"email": "test@example.com", "password": "test_password", "pdl": "1234567890"}
+    entry.data = {
+        "email": "test@example.com",
+        "password": "test_password",
+        "pdl": "1234567890",
+    }
     return entry
 
 
@@ -88,31 +92,47 @@ class TestUrbanSolarDataUpdateCoordinatorAsyncUpdateData:
             "generated_at": "2025-01-01T00:00:00Z",
             "total": {"production_kwh": 100.0, "value_eur": 12.0},
             "wallet_eur": 5.0,
-            "monthly": [{"month": "2025-01", "production_kwh": 100.0, "price_eur_per_kwh": 0.12, "value_eur": 12.0}],
-            "current_month": {"month": "2025-01", "production_kwh": 100.0, "price_eur_per_kwh": 0.12, "value_eur": 12.0},
+            "monthly": [
+                {
+                    "month": "2025-01",
+                    "production_kwh": 100.0,
+                    "price_eur_per_kwh": 0.12,
+                    "value_eur": 12.0,
+                }
+            ],
+            "current_month": {
+                "month": "2025-01",
+                "production_kwh": 100.0,
+                "price_eur_per_kwh": 0.12,
+                "value_eur": 12.0,
+            },
         }
         mock_client.async_fetch = AsyncMock(return_value=mock_data)
-        
+
         result = await coordinator._async_update_data()
-        
+
         # Verify client was called
         mock_client.async_fetch.assert_called_once()
-        
+
         # Verify result
         assert result == mock_data
         assert coordinator.consecutive_failures == 0
 
-    async def test_async_update_data_authentication_error(self, coordinator, mock_client):
+    async def test_async_update_data_authentication_error(
+        self, coordinator, mock_client
+    ):
         """Test that ConfigEntryAuthFailed is raised on authentication error."""
-        mock_client.async_fetch = AsyncMock(side_effect=UrbanSolarAuthenticationError("Invalid credentials"))
-        
+        mock_client.async_fetch = AsyncMock(
+            side_effect=UrbanSolarAuthenticationError("Invalid credentials")
+        )
+
         with pytest.raises(ConfigEntryAuthFailed):
             await coordinator._async_update_data()
 
     async def test_async_update_data_api_error(self, coordinator, mock_client):
         """Test that UpdateFailed is raised on API error."""
         mock_client.async_fetch = AsyncMock(side_effect=UrbanSolarApiError("API error"))
-        
+
         with pytest.raises(UpdateFailed):
             await coordinator._async_update_data()
         assert coordinator.consecutive_failures == 1
@@ -120,14 +140,17 @@ class TestUrbanSolarDataUpdateCoordinatorAsyncUpdateData:
     async def test_async_update_data_unexpected_error(self, coordinator, mock_client):
         """Test that UpdateFailed is raised on unexpected errors."""
         mock_client.async_fetch = AsyncMock(side_effect=Exception("Unexpected error"))
-        
+
         with pytest.raises(UpdateFailed):
             await coordinator._async_update_data()
 
     @pytest.mark.parametrize(
         ("error", "expected_exception"),
         [
-            (UrbanSolarAuthenticationError("Invalid credentials"), ConfigEntryAuthFailed),
+            (
+                UrbanSolarAuthenticationError("Invalid credentials"),
+                ConfigEntryAuthFailed,
+            ),
             (UrbanSolarApiError("API error"), UpdateFailed),
             (Exception("Unexpected error"), UpdateFailed),
         ],
@@ -173,16 +196,20 @@ class TestUrbanSolarDataUpdateCoordinatorProperties:
 
     def test_last_update_success_property(self, mock_hass, mock_entry, mock_client):
         """Test that last_update_success is False initially."""
-        coordinator = UrbanSolarDataUpdateCoordinator(mock_hass, mock_entry, mock_client)
+        coordinator = UrbanSolarDataUpdateCoordinator(
+            mock_hass, mock_entry, mock_client
+        )
         # The coordinator inherits from DataUpdateCoordinator which may have different initial values
         # We just check that the attribute exists
-        assert hasattr(coordinator, 'last_update_success')
+        assert hasattr(coordinator, "last_update_success")
 
     def test_last_update_time_property(self, mock_hass, mock_entry, mock_client):
         """Test that the coordinator has timing attributes."""
-        coordinator = UrbanSolarDataUpdateCoordinator(mock_hass, mock_entry, mock_client)
+        coordinator = UrbanSolarDataUpdateCoordinator(
+            mock_hass, mock_entry, mock_client
+        )
         # Check that the coordinator has the expected timing attributes from the parent class
-        assert hasattr(coordinator, 'last_update_success')
+        assert hasattr(coordinator, "last_update_success")
 
 
 @pytest.mark.asyncio
@@ -190,46 +217,56 @@ class TestUrbanSolarDataUpdateCoordinatorIntegration:
     """Integration tests for the coordinator."""
 
     @patch("custom_components.urban_solar_energy.coordinator._LOGGER")
-    async def test_coordinator_logging_on_success(self, mock_logger, coordinator, mock_client):
+    async def test_coordinator_logging_on_success(
+        self, mock_logger, coordinator, mock_client
+    ):
         """Test that coordinator logs on successful update."""
         mock_data = {"test": "data"}
         mock_client.async_fetch = AsyncMock(return_value=mock_data)
-        
+
         await coordinator._async_update_data()
-        
+
         # Verify debug logging
         mock_logger.debug.assert_called()
 
     @patch("custom_components.urban_solar_energy.coordinator._LOGGER")
-    async def test_coordinator_logging_on_auth_error(self, mock_logger, coordinator, mock_client):
+    async def test_coordinator_logging_on_auth_error(
+        self, mock_logger, coordinator, mock_client
+    ):
         """Test that coordinator logs on authentication error."""
-        mock_client.async_fetch = AsyncMock(side_effect=UrbanSolarAuthenticationError("Invalid credentials"))
-        
+        mock_client.async_fetch = AsyncMock(
+            side_effect=UrbanSolarAuthenticationError("Invalid credentials")
+        )
+
         with pytest.raises(ConfigEntryAuthFailed):
             await coordinator._async_update_data()
-        
+
         # Verify error logging
         mock_logger.error.assert_called()
 
     @patch("custom_components.urban_solar_energy.coordinator._LOGGER")
-    async def test_coordinator_logging_on_api_error(self, mock_logger, coordinator, mock_client):
+    async def test_coordinator_logging_on_api_error(
+        self, mock_logger, coordinator, mock_client
+    ):
         """Test that coordinator logs on API error."""
         mock_client.async_fetch = AsyncMock(side_effect=UrbanSolarApiError("API error"))
-        
+
         with pytest.raises(UpdateFailed):
             await coordinator._async_update_data()
-        
+
         # Verify error logging
         mock_logger.error.assert_called()
 
     @patch("custom_components.urban_solar_energy.coordinator._LOGGER")
-    async def test_coordinator_logging_on_unexpected_error(self, mock_logger, coordinator, mock_client):
+    async def test_coordinator_logging_on_unexpected_error(
+        self, mock_logger, coordinator, mock_client
+    ):
         """Test that coordinator logs on unexpected error."""
         mock_client.async_fetch = AsyncMock(side_effect=Exception("Unexpected error"))
-        
+
         with pytest.raises(UpdateFailed):
             await coordinator._async_update_data()
-        
+
         # Verify error logging
         mock_logger.error.assert_called()
 
@@ -240,7 +277,7 @@ class TestUrbanSolarDataUpdateCoordinatorInheritance:
     def test_inherits_from_data_update_coordinator(self, coordinator):
         """Test that UrbanSolarDataUpdateCoordinator inherits from DataUpdateCoordinator."""
         from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-        
+
         assert isinstance(coordinator, DataUpdateCoordinator)
 
     def test_has_async_update_data_method(self, coordinator):

@@ -62,9 +62,7 @@ def test_options_schema_default_conversion_and_bounds():
     schema = flow._schema()
 
     assert schema({}) == {CONF_SCAN_INTERVAL_HOURS: 12}
-    assert schema({CONF_SCAN_INTERVAL_HOURS: "24"}) == {
-        CONF_SCAN_INTERVAL_HOURS: 24
-    }
+    assert schema({CONF_SCAN_INTERVAL_HOURS: "24"}) == {CONF_SCAN_INTERVAL_HOURS: 24}
     with pytest.raises(vol.Invalid):
         schema({CONF_SCAN_INTERVAL_HOURS: MIN_SCAN_INTERVAL_HOURS - 1})
     with pytest.raises(vol.Invalid):

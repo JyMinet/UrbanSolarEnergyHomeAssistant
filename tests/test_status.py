@@ -30,6 +30,8 @@ def test_status_sensor_exposes_last_success_and_failures():
     assert sensor.extra_state_attributes == {
         "consecutive_failures": 2,
         "last_update_success": False,
+        "last_measurement": None,
+        "data_quality": {},
     }
 
 

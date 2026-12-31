@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_PDL, DOMAIN
+from .const import CONF_PDL, DOMAIN, device_name
 from .coordinator import UrbanSolarDataUpdateCoordinator
 
 
@@ -39,7 +39,7 @@ class UrbanSolarRefreshButton(ButtonEntity):
         self._attr_unique_id = f"{entry.unique_id}_refresh"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id)},
-            name=f"Urban Solar {entry.data[CONF_PDL]}",
+            name=device_name(entry.data[CONF_PDL]),
             manufacturer="Urban Solar Energy",
             model="Customer portal",
         )

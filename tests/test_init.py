@@ -62,6 +62,7 @@ def mock_coordinator(mock_hass, mock_entry, mock_client):
     from custom_components.urban_solar_energy.coordinator import (
         UrbanSolarDataUpdateCoordinator,
     )
+
     coordinator = MagicMock(spec=UrbanSolarDataUpdateCoordinator)
     return coordinator
 
@@ -79,31 +80,31 @@ class TestAsyncSetupEntry:
         # Mock the session
         mock_session = MagicMock()
         mock_get_session.return_value = mock_session
-        
+
         # Mock the coordinator
         mock_coordinator = MagicMock()
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator_class.return_value = mock_coordinator
-        
+
         # Mock the async_forward_entry_setups to return a coroutine
         mock_hass.config_entries.async_forward_entry_setups = AsyncMock()
-        
+
         result = await async_setup_entry(mock_hass, mock_entry)
-        
+
         # Verify result
         assert result is True
-        
+
         # Verify client was created
         mock_get_session.assert_called_once_with(mock_hass)
         mock_coordinator_class.assert_called_once()
-        
+
         # Verify coordinator was stored in hass.data
         assert DOMAIN in mock_hass.data
         assert mock_entry.entry_id in mock_hass.data[DOMAIN]
-        
+
         # Verify first refresh was called
         mock_coordinator.async_config_entry_first_refresh.assert_called_once()
-        
+
         # Verify platforms were forwarded
         mock_hass.config_entries.async_forward_entry_setups.assert_called_once()
 
@@ -116,14 +117,14 @@ class TestAsyncSetupEntry:
         # Mock the session
         mock_session = MagicMock()
         mock_get_session.return_value = mock_session
-        
+
         # Mock the coordinator to raise an API error on first refresh
         mock_coordinator = MagicMock()
         mock_coordinator.async_config_entry_first_refresh = AsyncMock(
             side_effect=UrbanSolarApiError("API unavailable")
         )
         mock_coordinator_class.return_value = mock_coordinator
-        
+
         with pytest.raises(ConfigEntryNotReady):
             await async_setup_entry(mock_hass, mock_entry)
 
@@ -136,17 +137,17 @@ class TestAsyncSetupEntry:
         # Mock the session
         mock_session = MagicMock()
         mock_get_session.return_value = mock_session
-        
+
         # Mock the coordinator
         mock_coordinator = MagicMock()
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator_class.return_value = mock_coordinator
-        
+
         # Mock the async_forward_entry_setups to return a coroutine
         mock_hass.config_entries.async_forward_entry_setups = AsyncMock()
-        
+
         await async_setup_entry(mock_hass, mock_entry)
-        
+
         # Verify platforms were forwarded
         call_args = mock_hass.config_entries.async_forward_entry_setups.call_args
         assert call_args[0][0] == mock_entry
@@ -156,23 +157,28 @@ class TestAsyncSetupEntry:
     @patch("custom_components.urban_solar_energy.async_create_clientsession")
     @patch("custom_components.urban_solar_energy.UrbanSolarDataUpdateCoordinator")
     async def test_async_setup_entry_logging(
-        self, mock_coordinator_class, mock_get_session, mock_logger, mock_hass, mock_entry
+        self,
+        mock_coordinator_class,
+        mock_get_session,
+        mock_logger,
+        mock_hass,
+        mock_entry,
     ):
         """Test that setup logs appropriately."""
         # Mock the session
         mock_session = MagicMock()
         mock_get_session.return_value = mock_session
-        
+
         # Mock the coordinator
         mock_coordinator = MagicMock()
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator_class.return_value = mock_coordinator
-        
+
         # Mock the async_forward_entry_setups to return a coroutine
         mock_hass.config_entries.async_forward_entry_setups = AsyncMock()
-        
+
         await async_setup_entry(mock_hass, mock_entry)
-        
+
         # Verify debug logging
         mock_logger.debug.assert_called()
 
@@ -186,15 +192,15 @@ class TestAsyncUnloadEntry:
         # Setup initial state
         mock_hass.data[DOMAIN] = {mock_entry.entry_id: "test_coordinator"}
         mock_hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-        
+
         result = await async_unload_entry(mock_hass, mock_entry)
-        
+
         # Verify result
         assert result is True
-        
+
         # Verify platforms were unloaded
         mock_hass.config_entries.async_unload_platforms.assert_called_once()
-        
+
         # Verify coordinator was removed from hass.data
         assert mock_entry.entry_id not in mock_hass.data[DOMAIN]
 
@@ -203,12 +209,12 @@ class TestAsyncUnloadEntry:
         # Setup initial state
         mock_hass.data[DOMAIN] = {mock_entry.entry_id: "test_coordinator"}
         mock_hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
-        
+
         result = await async_unload_entry(mock_hass, mock_entry)
-        
+
         # Verify result
         assert result is False
-        
+
         # Verify coordinator was NOT removed from hass.data
         assert mock_entry.entry_id in mock_hass.data[DOMAIN]
 
@@ -223,7 +229,7 @@ class TestConstants:
     def test_platforms(self):
         """Test that PLATFORMS contains expected platforms."""
         from homeassistant.const import Platform
-        
+
         assert Platform.SENSOR in PLATFORMS
         assert Platform.BUTTON in PLATFORMS
         assert len(PLATFORMS) == 2

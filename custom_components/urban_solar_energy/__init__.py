@@ -13,6 +13,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.util import dt as dt_util
 
 from .api import UrbanSolarApiError, UrbanSolarClient
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_PDL, DOMAIN
@@ -27,19 +28,19 @@ PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Urban Solar integration from a config entry.
-    
+
     Args:
         hass: Home Assistant core instance.
         entry: Configuration entry containing user credentials and PDL (Point of Delivery).
-        
+
     Returns:
         bool: True if setup was successful.
-        
+
     Raises:
         ConfigEntryNotReady: If initial data fetch fails (e.g., API unavailable).
     """
-    _LOGGER.debug("Starting async_setup_entry for Urban Solar (entry_id: %s)", entry.entry_id)
-    
+    _LOGGER.debug("Setting up Urban Solar")
+
     # Initialize the API client with user credentials.
     # The login relies on a session cookie, so each config entry gets its own
     # client session instead of Home Assistant's shared one.
@@ -48,11 +49,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.data[CONF_EMAIL],
         entry.data[CONF_PASSWORD],
         entry.data[CONF_PDL],
+        now=dt_util.now,
     )
-    
+
     # Create the coordinator to manage data updates
     coordinator = UrbanSolarDataUpdateCoordinator(hass, entry, client)
-    _LOGGER.debug("Coordinator created for entry_id: %s", entry.entry_id)
+    _LOGGER.debug("Urban Solar coordinator created")
 
     # Apply option changes, including the scan interval, without a restart.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -62,17 +64,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Fetch initial data to validate the configuration
         await coordinator.async_config_entry_first_refresh()
         _LOGGER.debug("First refresh completed successfully")
-    except UrbanSolarApiError as err:
-        _LOGGER.error("Failed to retrieve Urban Solar data: %s", err)
-        raise ConfigEntryNotReady(f"Unable to retrieve Urban Solar data: {err}") from err
+    except UrbanSolarApiError:
+        _LOGGER.error("Unable to retrieve Urban Solar data")
+        raise ConfigEntryNotReady("Unable to retrieve Urban Solar data") from None
 
     # Store the coordinator in Home Assistant's data for later use
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     _LOGGER.debug("Storing coordinator in hass.data and forwarding entry setups")
-    
+
     # Forward setup to all platforms (e.g., sensor)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _LOGGER.debug("async_setup_entry completed successfully for entry_id: %s", entry.entry_id)
+    _LOGGER.debug("Urban Solar setup completed")
     return True
 
 
@@ -83,11 +85,11 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload an Urban Solar config entry.
-    
+
     Args:
         hass: Home Assistant core instance.
         entry: Configuration entry to unload.
-        
+
     Returns:
         bool: True if unloading was successful.
     """

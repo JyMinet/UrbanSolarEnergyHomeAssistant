@@ -22,6 +22,7 @@ from custom_components.urban_solar_energy.const import (
 
 MODULE = "custom_components.urban_solar_energy.config_flow"
 
+
 def _mock_session():
     """Create a mock aiohttp session with a detach method (HA manages cleanup)."""
     session = MagicMock()
@@ -80,7 +81,7 @@ class TestUserFlow:
             result = await flow.async_step_user(USER_INPUT)
 
         assert result["type"] == FlowResultType.CREATE_ENTRY
-        assert result["title"] == f"Urban Solar ({USER_INPUT[CONF_PDL]})"
+        assert result["title"] == "Urban Solar ••••7890"
         assert result["data"] == USER_INPUT
 
         # A dedicated temporary session must be created and detached again
@@ -93,9 +94,7 @@ class TestUserFlow:
         client_class = _mock_client_class(UrbanSolarAuthenticationError("bad"))
 
         with (
-            patch(
-                f"{MODULE}.async_create_clientsession", return_value=_mock_session()
-            ),
+            patch(f"{MODULE}.async_create_clientsession", return_value=_mock_session()),
             patch(f"{MODULE}.UrbanSolarClient", client_class),
         ):
             result = await flow.async_step_user(USER_INPUT)
@@ -108,9 +107,7 @@ class TestUserFlow:
         client_class = _mock_client_class(UrbanSolarApiError("down"))
 
         with (
-            patch(
-                f"{MODULE}.async_create_clientsession", return_value=_mock_session()
-            ),
+            patch(f"{MODULE}.async_create_clientsession", return_value=_mock_session()),
             patch(f"{MODULE}.UrbanSolarClient", client_class),
         ):
             result = await flow.async_step_user(USER_INPUT)
@@ -198,9 +195,7 @@ class TestReauthFlow:
         client_class = _mock_client_class(UrbanSolarAuthenticationError("bad"))
 
         with (
-            patch(
-                f"{MODULE}.async_create_clientsession", return_value=_mock_session()
-            ),
+            patch(f"{MODULE}.async_create_clientsession", return_value=_mock_session()),
             patch(f"{MODULE}.UrbanSolarClient", client_class),
         ):
             await flow.async_step_reauth(entry.data)
@@ -216,9 +211,7 @@ class TestReauthFlow:
         client_class = _mock_client_class(UrbanSolarApiError("down"))
 
         with (
-            patch(
-                f"{MODULE}.async_create_clientsession", return_value=_mock_session()
-            ),
+            patch(f"{MODULE}.async_create_clientsession", return_value=_mock_session()),
             patch(f"{MODULE}.UrbanSolarClient", client_class),
         ):
             await flow.async_step_reauth(entry.data)

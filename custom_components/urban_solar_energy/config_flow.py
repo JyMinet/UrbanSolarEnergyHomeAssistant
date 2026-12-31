@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.util import dt as dt_util
 
 from .api import UrbanSolarApiError, UrbanSolarAuthenticationError, UrbanSolarClient
 from .const import (
@@ -29,6 +30,7 @@ from .const import (
     DOMAIN,
     MAX_SCAN_INTERVAL_HOURS,
     MIN_SCAN_INTERVAL_HOURS,
+    device_name,
 )
 
 # Logger for configuration flow operations
@@ -37,10 +39,10 @@ _LOGGER = logging.getLogger(__name__)
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configuration flow handler for Urban Solar integration.
-    
+
     This class manages the user interface for adding and configuring
     the Urban Solar integration in Home Assistant.
-    
+
     Attributes:
         VERSION: Configuration flow version (increment when making breaking changes).
     """
@@ -62,10 +64,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def _schema(self, defaults: dict[str, Any] | None = None) -> vol.Schema:
         """Create a configuration schema for the Urban Solar integration.
-        
+
         Args:
             defaults: Optional dictionary of default values for the form fields.
-            
+
         Returns:
             vol.Schema: A schema defining the configuration form fields.
         """
@@ -75,7 +77,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # Email field (required)
                 vol.Required(CONF_EMAIL, default=defaults.get(CONF_EMAIL, "")): str,
                 # Password field (required, masked input)
-                vol.Required(CONF_PASSWORD, default=defaults.get(CONF_PASSWORD, "")): TextSelector(
+                vol.Required(CONF_PASSWORD): TextSelector(
                     TextSelectorConfig(type=TextSelectorType.PASSWORD)
                 ),
                 # PDL (Point of Delivery) field (required)
@@ -87,56 +89,54 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Handle the initial configuration step (user form submission).
-        
+
         This method is called when the user submits the configuration form.
         It validates the credentials and creates a new config entry if successful.
-        
+
         Args:
             user_input: Dictionary containing user-submitted form data (email, password, PDL).
-            
+
         Returns:
             ConfigFlowResult: Result of the configuration step (form or entry creation).
         """
         _LOGGER.debug("Starting async_step_user")
         errors: dict[str, str] = {}
-        
+
         if user_input is not None:
-            # Log the input (redact password for security)
-            _LOGGER.debug("Validating user input: email=%s, pdl=%s", 
-                          user_input.get(CONF_EMAIL, "REDACTED"), 
-                          user_input.get(CONF_PDL, "REDACTED"))
-            
+            _LOGGER.debug("Validating Urban Solar configuration")
+
             try:
                 # Validate the credentials by making a test API call
                 await self._async_validate_input(user_input)
                 _LOGGER.debug("Input validation successful")
-            except UrbanSolarAuthenticationError as e:
-                _LOGGER.error("Authentication failed: %s", e)
-                errors["base"] = "invalid_auth"  # Show "Invalid credentials" error in the form
-            except UrbanSolarApiError as e:
-                _LOGGER.error("API error during validation: %s", e)
-                errors["base"] = "cannot_connect"  # Show "Cannot connect" error in the form
-            except Exception as e:  # noqa: BLE001 -- last-resort fallback to show the "unknown" error
-                _LOGGER.error("Unexpected error during validation: %s", e)
+            except UrbanSolarAuthenticationError:
+                _LOGGER.error("Urban Solar authentication failed")
+                errors["base"] = (
+                    "invalid_auth"  # Show "Invalid credentials" error in the form
+                )
+            except UrbanSolarApiError:
+                _LOGGER.error("Urban Solar configuration validation failed")
+                errors["base"] = (
+                    "cannot_connect"  # Show "Cannot connect" error in the form
+                )
+            except Exception:  # noqa: BLE001 -- last-resort fallback without sensitive details
+                _LOGGER.error("Unexpected Urban Solar configuration error")
                 errors["base"] = "unknown"  # Show generic error in the form
             else:
                 # Set the unique ID to the PDL (to prevent duplicate entries for the same PDL)
                 await self.async_set_unique_id(user_input[CONF_PDL])
                 self._abort_if_unique_id_configured()  # Abort if this PDL is already configured
-                
-                _LOGGER.debug("Creating config entry for PDL: %s", user_input[CONF_PDL])
+
+                _LOGGER.debug("Creating Urban Solar config entry")
                 # Create the config entry with the user's input data
                 return self.async_create_entry(
-                    title=f"Urban Solar ({user_input[CONF_PDL]})", 
-                    data=user_input
+                    title=device_name(user_input[CONF_PDL]), data=user_input
                 )
 
         _LOGGER.debug("Showing form with errors: %s", errors)
         # Show the configuration form (with errors if any)
         return self.async_show_form(
-            step_id="user",
-            data_schema=self._schema(user_input),
-            errors=errors
+            step_id="user", data_schema=self._schema(user_input), errors=errors
         )
 
     async def async_step_reauth(
@@ -173,23 +173,23 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None and self._reauth_entry is not None:
-            new_data = {**self._reauth_entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD]}
+            new_data = {
+                **self._reauth_entry.data,
+                CONF_PASSWORD: user_input[CONF_PASSWORD],
+            }
             try:
                 await self._async_validate_input(new_data)
-            except UrbanSolarAuthenticationError as e:
-                _LOGGER.error("Re-authentication failed: %s", e)
+            except UrbanSolarAuthenticationError:
+                _LOGGER.error("Urban Solar re-authentication failed")
                 errors["base"] = "invalid_auth"
-            except UrbanSolarApiError as e:
-                _LOGGER.error("API error during re-authentication: %s", e)
+            except UrbanSolarApiError:
+                _LOGGER.error("Urban Solar re-authentication validation failed")
                 errors["base"] = "cannot_connect"
-            except Exception as e:  # noqa: BLE001 -- last-resort fallback to show the "unknown" error
-                _LOGGER.error("Unexpected error during re-authentication: %s", e)
+            except Exception:  # noqa: BLE001 -- last-resort fallback without sensitive details
+                _LOGGER.error("Unexpected Urban Solar re-authentication error")
                 errors["base"] = "unknown"
             else:
-                _LOGGER.debug(
-                    "Re-authentication successful, updating entry %s",
-                    self._reauth_entry.entry_id,
-                )
+                _LOGGER.debug("Urban Solar re-authentication succeeded")
                 return self.async_update_reload_and_abort(
                     self._reauth_entry, data=new_data
                 )
@@ -208,10 +208,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _async_validate_input(self, data: dict[str, Any]) -> None:
         """Validate user input by testing the API connection.
-        
+
         Args:
             data: Dictionary containing user input (email, password, PDL).
-            
+
         Raises:
             UrbanSolarAuthenticationError: If credentials are invalid.
             UrbanSolarApiError: If there is an API error (e.g., network issue).
@@ -225,6 +225,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data[CONF_EMAIL],
                 data[CONF_PASSWORD],
                 data[CONF_PDL],
+                now=dt_util.now,
             )
             # Fetch data to validate the credentials (will raise an exception if invalid)
             await client.async_fetch()
